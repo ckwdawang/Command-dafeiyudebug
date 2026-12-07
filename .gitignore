@@ -1,0 +1,34 @@
+# ===== 构建输出 =====
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+publish/
+*.dll
+*.exe
+*.pdb
+*.cache
+
+# ===== Visual Studio =====
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.csproj.user
+
+# ===== 运行产物 =====
+Logs/
+*.log
+
+# ===== WorkBuddy 工作区数据（含本地路径与开发过程记录，不对外公开）=====
+.workbuddy/
+
+# ===== 系统与临时文件 =====
+Thumbs.db
+Desktop.ini
+.DS_Store
+*.tmp
+*.bak
