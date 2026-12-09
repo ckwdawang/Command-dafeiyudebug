@@ -114,6 +114,8 @@ namespace SerialDemo.Forms
 
             BuildExtPanel();
 
+            btnModbus.Click += BtnModbus_Click;
+
             _rxFlushTimer.Tick += RxFlushTimer_Tick;
             _autoSendTimer.Tick += AutoSendTimer_Tick;
             _healthTimer.Tick += HealthTimer_Tick;
@@ -888,6 +890,13 @@ namespace SerialDemo.Forms
         }
 
         #endregion
+
+        /// <summary>打开 Modbus RTU 调试器。与主界面共用同一个串口服务实例。</summary>
+        private void BtnModbus_Click(object? sender, EventArgs e)
+        {
+            using ModbusForm form = new(_serial);
+            form.ShowDialog(this);
+        }
 
         #region 指令扩展表
 

@@ -70,6 +70,7 @@
             btnClearTx = new Button();
             cbHistory = new ComboBox();
             btnExtConfig = new Button();
+            btnModbus = new Button();
             txtSend = new TextBox();
             statusBar = new StatusStrip();
             lblStatus = new ToolStripStatusLabel();
@@ -457,6 +458,7 @@
             flpTxBar.Controls.Add(btnClearTx);
             flpTxBar.Controls.Add(cbHistory);
             flpTxBar.Controls.Add(btnExtConfig);
+            flpTxBar.Controls.Add(btnModbus);
             flpTxBar.Dock = DockStyle.Fill;
             flpTxBar.Location = new Point(3, 3);
             flpTxBar.Name = "flpTxBar";
@@ -549,6 +551,15 @@
             btnExtConfig.TabIndex = 8;
             btnExtConfig.Text = "指令扩展表";
             btnExtConfig.UseVisualStyleBackColor = true;
+            // 
+            // btnModbus
+            // 
+            btnModbus.Location = new Point(839, 7);
+            btnModbus.Name = "btnModbus";
+            btnModbus.Size = new Size(90, 26);
+            btnModbus.TabIndex = 9;
+            btnModbus.Text = "Modbus";
+            btnModbus.UseVisualStyleBackColor = true;
             // 
             // txtSend
             // 
@@ -689,6 +700,7 @@
         private Button btnClearTx;
         private ComboBox cbHistory;
         private Button btnExtConfig;
+        private Button btnModbus;
         private TextBox txtSend;
         private StatusStrip statusBar;
         private ToolStripStatusLabel lblStatus;

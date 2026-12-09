@@ -15,6 +15,7 @@
 | **文本编码** | UTF-8 / GBK / ASCII，同时作用于发送编码与接收解码 |
 | **数据发送** | ASCII 与 HEX 双模式、定时发送（10~60000ms）、`Ctrl+Enter` 快捷发送、发送历史（50 条） |
 | **指令扩展表** | 右侧滑出面板承载多行指令表：每行独立 HEX/文本、单独发送、自动顺序编号、独立延时；双击可给行命名，**名称直接显示为该行发送按钮的文字**；支持按设定轮次循环发送，可拖拽调宽。浮层覆盖式布局，不改变接收区 |
+| **Modbus RTU 调试器** | 独立窗体：支持 03/04 读寄存器、06 写单个寄存器；一键扫描 1~247 从站地址（可随时取消）；请求/响应原始帧以 HEX 展示，异常响应自动翻译成中文。**不依赖寄存器点表**，用于设备接入初期摸清地址分布 |
 | **数据接收** | ASCII / HEX 显示切换、毫秒时间戳、自动滚动、超长自动裁剪 |
 | **统计与日志** | 收发字节计数（B/KB/MB 自适应）、保存接收内容为 txt、log4net 按日滚动落盘 |
 | **稳健性** | 掉线检测、异常分类提示、退出释放串口句柄 |
@@ -73,6 +74,19 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 - 面板左边缘可拖拽调宽（340~900px）；浮层覆盖在数据区右侧，配置区与状态栏保持完整可见
 - 底部 `+` / `−` 增删配置行，初始 20 行，改动退出时自动保存
 
+### Modbus RTU 调试器
+
+点击发送区的「Modbus」按钮打开独立窗体（与主界面共用同一个串口，需先打开串口）。
+
+| 功能 | 说明 |
+| --- | --- |
+| 手动请求 | 填从站地址、功能码（03 读保持 / 04 读输入 / 06 写单个）、起始地址、数量或写入值 |
+| 地址扫描 | 遍历 1~247 逐个试探，收到任意合法响应即判定该地址存在；RS485 半双工只能串行扫，约 25 秒，可随时取消 |
+| 原始帧显示 | 请求帧与响应帧按 HEX 展示，便于与设备手册对照 |
+| 异常解析 | 设备返回 `0x8x` 异常响应时，自动翻译（如「非法数据地址 (02)」） |
+
+请求帧示例：从站 1、读 1 个保持寄存器 → `01 03 00 00 00 01 84 0A`
+
 ### 自发自收验证
 
 开发机只有一个串口时，可安装 [com0com](https://sourceforge.net/projects/com0com/) 创建一对虚拟串口（如 COM9 ↔ COM10），本程序开一端、任意串口助手开另一端互发数据。
@@ -84,6 +98,7 @@ SerialDemo/
 ├─ Program.cs                 入口，含 log4net 初始化
 ├─ Forms/                     界面层：MainForm.cs（行为） + MainForm.Designer.cs（布局）
 ├─ Services/                  通信层：ISerialPortService / SerialPortService
+├─ Protocols/                 协议层：ModbusCrc16 / ModbusFrame / ModbusMaster（不引用 WinForms）
 ├─ Models/                    SerialSettings 值对象（只读属性 + 构造校验）
 ├─ Common/                    HexConverter / AppConfig / SendHistory / CommandTableConfig
 ├─ docs/                      项目笔记与界面截图
