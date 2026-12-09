@@ -66,6 +66,8 @@ namespace SerialDemo.Forms
         private readonly DataGridView _dgvCommands = new();
         private readonly CheckBox _chkLoopSend = new();
         private readonly NumericUpDown _numLoopRounds = new();
+        private readonly CheckBox _chkWaitResponse = new();
+        private readonly NumericUpDown _numResponseTimeout = new();
         private readonly WinFormsTimer _extSlideTimer = new() { Interval = 15 };
 
         private CommandTableConfig _commandConfig = new();
@@ -83,6 +85,14 @@ namespace SerialDemo.Forms
         private int _loopTargetRounds = 1;
         private bool _loopRunning;
         private bool _suppressLoopEvent;
+
+        /// <summary>当前是否处于「已发出、正在等应答」状态。</summary>
+        private bool _waitingResponse;
+
+        /// <summary>刚发送出去的那一行，应答超时后要用它的延时。</summary>
+        private int _currentLoopRow = -1;
+
+        private int _timeoutCount;
 
         private readonly record struct ReceivedChunk(byte[] Data, DateTime Timestamp);
 
@@ -707,6 +717,37 @@ namespace SerialDemo.Forms
                 return;
 
             _rxQueue.Enqueue(new ReceivedChunk(data, DateTime.Now));
+
+            // 循环发送正在等应答：把「收到数据」这件事切回 UI 线程处理
+            if (_waitingResponse)
+                BeginInvoke(new Action(OnLoopResponseReceived));
+        }
+
+        /// <summary>
+        /// 循环发送期间收到应答。由 BeginInvoke 保证在 UI 线程执行。
+        /// </summary>
+        private void OnLoopResponseReceived()
+        {
+            if (!_waitingResponse)
+                return;
+
+            _waitingResponse = false;
+            _loopTimer.Stop();
+
+            AppendLog("[循环发送] 收到应答");
+
+            // 应答到了也要等该行的延时再发下一条，保持节奏一致
+            _loopTimer.Interval = Math.Max(GetCurrentRowDelay(), 10);
+            _loopTimer.Start();
+        }
+
+        /// <summary>刚发送那一行的延时值；行号失效时退回 1000ms。</summary>
+        private int GetCurrentRowDelay()
+        {
+            if (_currentLoopRow < 0 || _currentLoopRow >= _dgvCommands.Rows.Count)
+                return 1000;
+
+            return GetRowDelay(_dgvCommands.Rows[_currentLoopRow]);
         }
 
         private void RxFlushTimer_Tick(object? sender, EventArgs e)
@@ -966,7 +1007,36 @@ namespace SerialDemo.Forms
                 AutoSize = false,
                 Size = new Size(20, 23),
                 TextAlign = ContentAlignment.MiddleLeft,
-                Margin = new Padding(0, 4, 14, 0)
+                Margin = new Padding(0, 4, 10, 0)
+            };
+
+            _chkWaitResponse.Text = "等应答";
+            _chkWaitResponse.AutoSize = true;
+            _chkWaitResponse.Margin = new Padding(0, 5, 6, 0);
+
+            Label lblRespTimeout = new()
+            {
+                Text = "超时",
+                AutoSize = false,
+                Size = new Size(34, 23),
+                TextAlign = ContentAlignment.MiddleLeft,
+                Margin = new Padding(0, 4, 2, 0)
+            };
+
+            _numResponseTimeout.Minimum = 50;
+            _numResponseTimeout.Maximum = 10000;
+            _numResponseTimeout.Increment = 50;
+            _numResponseTimeout.Value = 500;
+            _numResponseTimeout.Size = new Size(66, 23);
+            _numResponseTimeout.Margin = new Padding(0, 4, 3, 0);
+
+            Label lblRespUnit = new()
+            {
+                Text = "ms",
+                AutoSize = false,
+                Size = new Size(22, 23),
+                TextAlign = ContentAlignment.MiddleLeft,
+                Margin = new Padding(0, 4, 8, 0)
             };
 
             Button btnHelp = new()
@@ -978,7 +1048,11 @@ namespace SerialDemo.Forms
             };
             btnHelp.Click += BtnExtHelp_Click;
 
-            loopBar.Controls.AddRange(new Control[] { _chkLoopSend, lblRounds, _numLoopRounds, lblTimes, btnHelp });
+            loopBar.Controls.AddRange(new Control[]
+            {
+                _chkLoopSend, lblRounds, _numLoopRounds, lblTimes,
+                _chkWaitResponse, lblRespTimeout, _numResponseTimeout, lblRespUnit, btnHelp
+            });
 
             BuildCommandGrid();
 
@@ -1227,6 +1301,8 @@ namespace SerialDemo.Forms
             }
 
             _numLoopRounds.Value = Math.Clamp(_commandConfig.LoopRounds, 1, 9999);
+            _chkWaitResponse.Checked = _commandConfig.WaitResponse;
+            _numResponseTimeout.Value = Math.Clamp(_commandConfig.ResponseTimeoutMs, 50, 10000);
 
             RenumberRows();
         }
@@ -1235,7 +1311,9 @@ namespace SerialDemo.Forms
         {
             CommandTableConfig cfg = new()
             {
-                LoopRounds = (int)_numLoopRounds.Value
+                LoopRounds = (int)_numLoopRounds.Value,
+                WaitResponse = _chkWaitResponse.Checked,
+                ResponseTimeoutMs = (int)_numResponseTimeout.Value
             };
 
             foreach (DataGridViewRow row in _dgvCommands.Rows)
@@ -1388,8 +1466,15 @@ namespace SerialDemo.Forms
             _loopRound = 0;
             _loopTargetRounds = (int)_numLoopRounds.Value;
             _loopRunning = true;
+            _waitingResponse = false;
+            _currentLoopRow = -1;
+            _timeoutCount = 0;
 
-            AppendLog($"[循环发送] 启动：{rows.Count} 条有效指令，共 {_loopTargetRounds} 轮");
+            string mode = _chkWaitResponse.Checked
+                ? $"，等应答（超时 {_numResponseTimeout.Value} ms）"
+                : string.Empty;
+
+            AppendLog($"[循环发送] 启动：{rows.Count} 条有效指令，共 {_loopTargetRounds} 轮{mode}");
             LoopSendNext();
         }
 
@@ -1403,7 +1488,8 @@ namespace SerialDemo.Forms
 
                 if (_loopRound >= _loopTargetRounds)
                 {
-                    StopLoop($"完成 {_loopTargetRounds} 轮发送");
+                    string tail = _timeoutCount > 0 ? $"，其中 {_timeoutCount} 次应答超时" : string.Empty;
+                    StopLoop($"完成 {_loopTargetRounds} 轮发送{tail}");
                     return;
                 }
 
@@ -1412,23 +1498,50 @@ namespace SerialDemo.Forms
             }
 
             int rowIndex = _loopRows[_loopCursor];
+            _currentLoopRow = rowIndex;
+
+            // 先置位再发送：应答可能在 Write 返回前就已经到达
+            bool waitResponse = _chkWaitResponse.Checked;
+            _waitingResponse = waitResponse;
 
             if (!SendRow(rowIndex))
             {
+                _waitingResponse = false;
                 StopLoop("发送失败，循环已停止");
                 return;
             }
 
-            int delay = GetRowDelay(_dgvCommands.Rows[rowIndex]);
             _loopCursor++;
 
-            _loopTimer.Interval = Math.Max(delay, 10);
+            if (waitResponse)
+            {
+                // 等应答模式：先按超时时间计时，收到数据会提前推进
+                _loopTimer.Interval = Math.Max((int)_numResponseTimeout.Value, 50);
+            }
+            else
+            {
+                _loopTimer.Interval = Math.Max(GetRowDelay(_dgvCommands.Rows[rowIndex]), 10);
+            }
+
             _loopTimer.Start();
         }
 
         private void LoopTimer_Tick(object? sender, EventArgs e)
         {
             _loopTimer.Stop();
+
+            if (_waitingResponse)
+            {
+                // 等应答超时：记一笔，但仍继续下一条（设备偶尔丢包不该打断整轮）
+                _waitingResponse = false;
+                _timeoutCount++;
+                AppendLog($"[循环发送] 第 {_currentLoopRow + 1} 行应答超时（{_numResponseTimeout.Value} ms），继续下一条");
+
+                _loopTimer.Interval = Math.Max(GetCurrentRowDelay(), 10);
+                _loopTimer.Start();
+                return;
+            }
+
             LoopSendNext();
         }
 
@@ -1437,6 +1550,8 @@ namespace SerialDemo.Forms
             bool wasRunning = _loopRunning;
 
             _loopRunning = false;
+            _waitingResponse = false;
+            _currentLoopRow = -1;
             _loopTimer.Stop();
 
             if (_chkLoopSend.Checked)
@@ -1516,15 +1631,20 @@ namespace SerialDemo.Forms
                 "指令扩展表使用说明\n\n" +
                 "1. 勾选「循环发送」后，按从上到下的顺序发送所有非空行；\n" +
                 "   发完最后一行回到第一行，达到设定的「轮次」后自动停止。\n\n" +
-                "2. 「顺序」列是自动编号，用于指示发送先后，不需要手动填写。\n\n" +
-                "3. 「HEX发送」勾选的行按十六进制解析，例如 AA 55 01；\n" +
+                "2. 勾选「等应答」后，每条指令发出后先等从站回应，收到数据立即推进，\n" +
+                "   超时则记一笔并继续下一条。RS485 是半双工总线，同一时刻只能有一个设备发送，\n" +
+                "   不开这个选项时如果设备响应慢于行延时，就会出现双方同时驱动总线、数据互相破坏。\n" +
+                "   超时时间默认 500ms，按设备实际响应速度调整。\n\n" +
+                "3. 「顺序」列是自动编号，用于指示发送先后，不需要手动填写。\n\n" +
+                "4. 「HEX发送」勾选的行按十六进制解析，例如 AA 55 01；\n" +
                 "   未勾选的行按当前编码（UTF-8 / GBK / ASCII）发文本。\n\n" +
-                "4. 「延时」表示该行发送完成后等待多少毫秒再发下一行，默认 1000ms。\n\n" +
-                "5. 双击「字符串」单元格可以给这一行写备注，备注会直接显示为该行「发送」按钮的文字；\n" +
+                "5. 「延时」表示该行发送完成后等待多少毫秒再发下一行，默认 1000ms。\n" +
+                "   开启「等应答」时，延时从收到应答（或超时）那一刻开始计算。\n\n" +
+                "6. 双击「字符串」单元格可以给这一行写备注，备注会直接显示为该行「发送」按钮的文字；\n" +
                 "   不填备注时按钮显示「发送」。备注只是标签，不会混进发送内容。\n\n" +
-                "6. 每行的「发送」按钮可以单独发送这一行，不受循环影响。\n\n" +
-                "7. 循环发送期间如果串口断开或某行发送失败，会自动停止并在接收区留下记录。\n\n" +
-                "8. 用底部的 + / − 增删配置行，所有改动在退出时自动保存。",
+                "7. 每行的「发送」按钮可以单独发送这一行，不受循环影响。\n\n" +
+                "8. 循环发送期间如果串口断开或某行发送失败，会自动停止并在接收区留下记录。\n\n" +
+                "9. 用底部的 + / − 增删配置行，所有改动在退出时自动保存。",
                 "指令扩展表 - 帮助",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);

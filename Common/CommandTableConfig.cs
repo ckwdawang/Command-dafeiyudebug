@@ -34,6 +34,15 @@ namespace SerialDemo.Common
 
         public int LoopRounds { get; set; } = 1;
 
+        /// <summary>
+        /// 循环发送时是否等待从站应答。RS485 半双工总线上应开启：
+        /// 发完一条后等应答（或超时）再发下一条，避免总线冲突。
+        /// </summary>
+        public bool WaitResponse { get; set; }
+
+        /// <summary>等待应答的超时时间（毫秒）。</summary>
+        public int ResponseTimeoutMs { get; set; } = 500;
+
         public List<CommandRowConfig> Rows { get; set; } = new();
 
         private static string DirectoryPath => Path.Combine(
@@ -75,6 +84,7 @@ namespace SerialDemo.Common
                 }
 
                 cfg.LoopRounds = Math.Clamp(cfg.LoopRounds, 1, 9999);
+                cfg.ResponseTimeoutMs = Math.Clamp(cfg.ResponseTimeoutMs, 50, 10000);
                 return cfg;
             }
             catch
