@@ -57,6 +57,33 @@ namespace SerialDemo.Forms
         /// <summary>重建历史下拉框时置位，避免 SelectedIndexChanged 误触发回填。</summary>
         private bool _suppressHistoryEvent;
 
+        // ==================== 指令扩展表 ====================
+        private const int ExtMinWidth = 340;
+        private const int ExtMaxWidth = 900;
+
+        private readonly Panel _pnlExt = new();
+        private readonly Label _lblExtTitle = new();
+        private readonly DataGridView _dgvCommands = new();
+        private readonly CheckBox _chkLoopSend = new();
+        private readonly NumericUpDown _numLoopRounds = new();
+        private readonly WinFormsTimer _extSlideTimer = new() { Interval = 15 };
+
+        private CommandTableConfig _commandConfig = new();
+        private bool _extVisible;
+        private int _extPanelWidth = 460;
+
+        private bool _draggingExt;
+        private int _dragStartScreenX;
+        private int _dragStartWidth;
+
+        private readonly WinFormsTimer _loopTimer = new();
+        private List<int> _loopRows = new();
+        private int _loopCursor;
+        private int _loopRound;
+        private int _loopTargetRounds = 1;
+        private bool _loopRunning;
+        private bool _suppressLoopEvent;
+
         private readonly record struct ReceivedChunk(byte[] Data, DateTime Timestamp);
 
         /// <summary>当前选中的文本编码。</summary>
@@ -85,6 +112,8 @@ namespace SerialDemo.Forms
         {
             InitializeComponent();
 
+            BuildExtPanel();
+
             _rxFlushTimer.Tick += RxFlushTimer_Tick;
             _autoSendTimer.Tick += AutoSendTimer_Tick;
             _healthTimer.Tick += HealthTimer_Tick;
@@ -102,6 +131,8 @@ namespace SerialDemo.Forms
             InitSerialPortControls();
             ApplyConfig(config);
             RefreshHistoryCombo();
+            LoadCommandTable();
+            LayoutExtPanel();
 
             UpdateState();
             UpdateCounters();
@@ -147,6 +178,9 @@ namespace SerialDemo.Forms
 
             if (!_history.TrySave())
                 _log.Warn("保存发送历史失败。");
+
+            if (!CollectCommandConfig().TrySave())
+                _log.Warn("保存指令扩展表失败。");
 
             try
             {
@@ -834,6 +868,9 @@ namespace SerialDemo.Forms
             if (!isOpen && chkAutoTx.Checked)
                 chkAutoTx.Checked = false;
 
+            if (!isOpen && _loopRunning)
+                StopLoop("串口已关闭");
+
             lblStatus.Text = isOpen ? "已连接" : "未连接";
             lblStatus.ForeColor = isOpen ? Color.ForestGreen : Color.Gray;
             lblPortInfo.Text = isOpen ? _serial.CurrentSettings?.ToString() ?? "—" : "未选择串口";
@@ -849,6 +886,671 @@ namespace SerialDemo.Forms
         {
             MessageBox.Show(this, message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
+
+        #endregion
+
+        #region 指令扩展表
+
+        /// <summary>
+        /// 用代码构建右侧浮层面板。刻意不放进 TableLayoutPanel：
+        /// 浮层用绝对定位覆盖在内容上，接收区不会因为面板开合而重排。
+        /// </summary>
+        private void BuildExtPanel()
+        {
+            _pnlExt.Visible = false;
+            _pnlExt.Width = 0;
+            _pnlExt.BackColor = Color.White;
+            _pnlExt.BorderStyle = BorderStyle.FixedSingle;
+            _pnlExt.Padding = new Padding(6, 0, 0, 0);   // 左侧 6px 留作拖拽热区
+            _pnlExt.Paint += PnlExt_Paint;
+            _pnlExt.MouseDown += PnlExt_MouseDown;
+            _pnlExt.MouseMove += PnlExt_MouseMove;
+            _pnlExt.MouseUp += PnlExt_MouseUp;
+
+            _lblExtTitle.Text = "指令扩展表";
+            _lblExtTitle.Dock = DockStyle.Top;
+            _lblExtTitle.Height = 30;
+            _lblExtTitle.TextAlign = ContentAlignment.MiddleLeft;
+            _lblExtTitle.Padding = new Padding(6, 0, 0, 0);
+            _lblExtTitle.BackColor = Color.FromArgb(240, 242, 245);
+            _lblExtTitle.Font = new Font(Font, FontStyle.Bold);
+
+            FlowLayoutPanel loopBar = new()
+            {
+                Dock = DockStyle.Top,
+                Height = 36,
+                Padding = new Padding(4, 5, 4, 0),
+                WrapContents = false
+            };
+
+            _chkLoopSend.Text = "循环发送";
+            _chkLoopSend.AutoSize = true;
+            _chkLoopSend.Margin = new Padding(2, 5, 10, 0);
+            _chkLoopSend.CheckedChanged += ChkLoopSend_CheckedChanged;
+
+            Label lblRounds = new()
+            {
+                Text = "轮次",
+                AutoSize = false,
+                Size = new Size(34, 23),
+                TextAlign = ContentAlignment.MiddleLeft,
+                Margin = new Padding(0, 4, 2, 0)
+            };
+
+            _numLoopRounds.Minimum = 1;
+            _numLoopRounds.Maximum = 9999;
+            _numLoopRounds.Value = 1;
+            _numLoopRounds.Size = new Size(58, 23);
+            _numLoopRounds.Margin = new Padding(0, 4, 2, 0);
+
+            Label lblTimes = new()
+            {
+                Text = "次",
+                AutoSize = false,
+                Size = new Size(20, 23),
+                TextAlign = ContentAlignment.MiddleLeft,
+                Margin = new Padding(0, 4, 14, 0)
+            };
+
+            Button btnHelp = new()
+            {
+                Text = "?",
+                Size = new Size(24, 24),
+                Margin = new Padding(0, 3, 0, 0),
+                Cursor = Cursors.Hand
+            };
+            btnHelp.Click += BtnExtHelp_Click;
+
+            loopBar.Controls.AddRange(new Control[] { _chkLoopSend, lblRounds, _numLoopRounds, lblTimes, btnHelp });
+
+            BuildCommandGrid();
+
+            FlowLayoutPanel footer = new()
+            {
+                Dock = DockStyle.Bottom,
+                Height = 34,
+                Padding = new Padding(6, 4, 6, 0),
+                WrapContents = false,
+                BackColor = Color.FromArgb(248, 249, 250)
+            };
+
+            Button btnAdd = new() { Text = "+", Size = new Size(40, 26), Margin = new Padding(0, 2, 6, 0) };
+            btnAdd.Click += BtnAddRow_Click;
+
+            Button btnRemove = new() { Text = "−", Size = new Size(40, 26), Margin = new Padding(0, 2, 6, 0) };
+            btnRemove.Click += BtnRemoveRow_Click;
+
+            Label lblHint = new()
+            {
+                Text = "增删配置行",
+                AutoSize = false,
+                Size = new Size(84, 26),
+                TextAlign = ContentAlignment.MiddleLeft,
+                ForeColor = Color.Gray,
+                Margin = new Padding(0, 2, 0, 0)
+            };
+
+            footer.Controls.AddRange(new Control[] { btnAdd, btnRemove, lblHint });
+
+            // 添加顺序决定 Dock 布局顺序：Fill 先加，Top/Bottom 后加
+            _pnlExt.Controls.Add(_dgvCommands);
+            _pnlExt.Controls.Add(footer);
+            _pnlExt.Controls.Add(loopBar);
+            _pnlExt.Controls.Add(_lblExtTitle);
+
+            Controls.Add(_pnlExt);
+            _pnlExt.BringToFront();
+
+            _extSlideTimer.Tick += ExtSlideTimer_Tick;
+            _loopTimer.Tick += LoopTimer_Tick;
+
+            Resize += (_, _) => LayoutExtPanel();
+            btnExtConfig.Click += BtnExtConfig_Click;
+        }
+
+        private void BuildCommandGrid()
+        {
+            _dgvCommands.Dock = DockStyle.Fill;
+            _dgvCommands.AllowUserToAddRows = false;
+            _dgvCommands.AllowUserToDeleteRows = false;
+            _dgvCommands.AllowUserToResizeRows = false;
+            _dgvCommands.RowHeadersVisible = false;
+            _dgvCommands.BackgroundColor = Color.White;
+            _dgvCommands.BorderStyle = BorderStyle.FixedSingle;
+            _dgvCommands.SelectionMode = DataGridViewSelectionMode.CellSelect;
+            _dgvCommands.MultiSelect = false;
+            _dgvCommands.EditMode = DataGridViewEditMode.EditOnKeystrokeOrF2;
+            _dgvCommands.RowTemplate.Height = 24;
+            _dgvCommands.ColumnHeadersHeight = 28;
+            _dgvCommands.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
+            _dgvCommands.GridColor = Color.FromArgb(230, 230, 230);
+
+            DataGridViewCheckBoxColumn colHex = new()
+            {
+                Name = "colHex",
+                HeaderText = "HEX发送",
+                Width = 62,
+                SortMode = DataGridViewColumnSortMode.NotSortable
+            };
+
+            DataGridViewTextBoxColumn colText = new()
+            {
+                Name = "colText",
+                HeaderText = "字符串",
+                Width = 190,
+                SortMode = DataGridViewColumnSortMode.NotSortable
+            };
+
+            DataGridViewButtonColumn colSend = new()
+            {
+                Name = "colSend",
+                HeaderText = "发送",
+                Width = 56,
+                Text = "发送",
+                UseColumnTextForButtonValue = true,
+                SortMode = DataGridViewColumnSortMode.NotSortable
+            };
+
+            DataGridViewTextBoxColumn colOrder = new()
+            {
+                Name = "colOrder",
+                HeaderText = "顺序",
+                Width = 48,
+                ReadOnly = true,
+                SortMode = DataGridViewColumnSortMode.NotSortable,
+                DefaultCellStyle = new DataGridViewCellStyle
+                {
+                    Alignment = DataGridViewContentAlignment.MiddleCenter,
+                    BackColor = Color.FromArgb(250, 250, 250)
+                }
+            };
+
+            DataGridViewTextBoxColumn colDelay = new()
+            {
+                Name = "colDelay",
+                HeaderText = "延时(ms)",
+                Width = 74,
+                SortMode = DataGridViewColumnSortMode.NotSortable,
+                DefaultCellStyle = new DataGridViewCellStyle
+                {
+                    Alignment = DataGridViewContentAlignment.MiddleCenter
+                }
+            };
+
+            _dgvCommands.Columns.AddRange(new DataGridViewColumn[] { colHex, colText, colSend, colOrder, colDelay });
+
+            _dgvCommands.CellDoubleClick += DgvCommands_CellDoubleClick;
+            _dgvCommands.CellContentClick += DgvCommands_CellContentClick;
+
+            // 用户误输入非数字时不要弹异常对话框，静默回滚
+            _dgvCommands.DataError += (_, e) => { e.ThrowException = false; };
+        }
+
+        #region 面板开合与拖拽
+
+        private void BtnExtConfig_Click(object? sender, EventArgs e)
+        {
+            _extVisible = !_extVisible;
+            btnExtConfig.Text = _extVisible ? "隐藏" : "指令扩展表";
+
+            if (_extVisible)
+            {
+                _pnlExt.Visible = true;
+                _pnlExt.Width = 0;
+                LayoutExtPanel();
+            }
+
+            _extSlideTimer.Start();
+        }
+
+        private void ExtSlideTimer_Tick(object? sender, EventArgs e)
+        {
+            int target = _extVisible ? _extPanelWidth : 0;
+            int current = _pnlExt.Width;
+
+            if (current == target)
+            {
+                _extSlideTimer.Stop();
+                if (!_extVisible)
+                    _pnlExt.Visible = false;
+                return;
+            }
+
+            int distance = Math.Abs(target - current);
+            int step = Math.Max(24, distance / 3);
+            int next = current < target
+                ? Math.Min(current + step, target)
+                : Math.Max(current - step, target);
+
+            _pnlExt.Width = next;
+            LayoutExtPanel();
+        }
+
+        /// <summary>
+        /// 面板贴右定位，顶部从串口配置区下方开始：
+        /// 只覆盖数据区右侧，配置区与状态栏保持完整可见。
+        /// </summary>
+        private void LayoutExtPanel()
+        {
+            int top = tblRoot.Top + grpConfig.Top + grpConfig.Height;
+            int height = Math.Max(0, ClientSize.Height - top - statusBar.Height);
+            _pnlExt.SetBounds(ClientSize.Width - _pnlExt.Width, top, _pnlExt.Width, height);
+        }
+
+        private void PnlExt_Paint(object? sender, PaintEventArgs e)
+        {
+            // 左边缘画一道细线作为可拖拽的视觉提示
+            using Pen pen = new(Color.FromArgb(180, 180, 180));
+            e.Graphics.DrawLine(pen, 3, 0, 3, _pnlExt.Height);
+        }
+
+        private void PnlExt_MouseDown(object? sender, MouseEventArgs e)
+        {
+            if (e.X > 6) return;
+
+            _draggingExt = true;
+            _dragStartScreenX = Cursor.Position.X;
+            _dragStartWidth = _pnlExt.Width;
+            _pnlExt.Capture = true;
+        }
+
+        private void PnlExt_MouseMove(object? sender, MouseEventArgs e)
+        {
+            if (!_draggingExt) return;
+
+            // 向左拖动（delta 为负）应增大宽度
+            int delta = Cursor.Position.X - _dragStartScreenX;
+            int width = Math.Clamp(_dragStartWidth - delta, ExtMinWidth, ExtMaxWidth);
+
+            _extPanelWidth = width;
+            _pnlExt.Width = width;
+            LayoutExtPanel();
+        }
+
+        private void PnlExt_MouseUp(object? sender, MouseEventArgs e)
+        {
+            _draggingExt = false;
+            _pnlExt.Capture = false;
+        }
+
+        #endregion
+
+        #region 配置行读写
+
+        private static bool GetRowHex(DataGridViewRow row)
+            => row.Cells["colHex"].Value is bool flag && flag;
+
+        private static string GetRowText(DataGridViewRow row)
+            => Convert.ToString(row.Cells["colText"].Value)?.Trim() ?? string.Empty;
+
+        private void LoadCommandTable()
+        {
+            _commandConfig = CommandTableConfig.Load();
+
+            _dgvCommands.Rows.Clear();
+
+            foreach (CommandRowConfig cfg in _commandConfig.Rows)
+            {
+                int index = _dgvCommands.Rows.Add(cfg.IsHex, cfg.Text, string.Empty, string.Empty, cfg.Delay);
+                DataGridViewRow row = _dgvCommands.Rows[index];
+                row.Tag = cfg.Note;
+
+                if (!string.IsNullOrEmpty(cfg.Note))
+                    row.Cells["colText"].ToolTipText = cfg.Note;
+            }
+
+            _numLoopRounds.Value = Math.Clamp(_commandConfig.LoopRounds, 1, 9999);
+
+            RenumberRows();
+        }
+
+        private CommandTableConfig CollectCommandConfig()
+        {
+            CommandTableConfig cfg = new()
+            {
+                LoopRounds = (int)_numLoopRounds.Value
+            };
+
+            foreach (DataGridViewRow row in _dgvCommands.Rows)
+            {
+                if (row.IsNewRow) continue;
+
+                cfg.Rows.Add(new CommandRowConfig
+                {
+                    IsHex = GetRowHex(row),
+                    Text = GetRowText(row),
+                    Note = row.Tag as string ?? string.Empty,
+                    Delay = GetRowDelay(row)
+                });
+            }
+
+            return cfg;
+        }
+
+        private void RenumberRows()
+        {
+            for (int i = 0; i < _dgvCommands.Rows.Count; i++)
+                _dgvCommands.Rows[i].Cells["colOrder"].Value = i + 1;
+        }
+
+        private static int GetRowDelay(DataGridViewRow row)
+        {
+            string raw = Convert.ToString(row.Cells["colDelay"].Value) ?? string.Empty;
+            return int.TryParse(raw, out int delay) ? Math.Clamp(delay, 0, 600_000) : 1000;
+        }
+
+        private void BtnAddRow_Click(object? sender, EventArgs e)
+        {
+            int index = _dgvCommands.Rows.Add(false, string.Empty, string.Empty, string.Empty, 1000);
+            RenumberRows();
+
+            _dgvCommands.ClearSelection();
+            _dgvCommands.Rows[index].Selected = true;
+            _dgvCommands.FirstDisplayedScrollingRowIndex = index;
+        }
+
+        private void BtnRemoveRow_Click(object? sender, EventArgs e)
+        {
+            if (_dgvCommands.Rows.Count <= 1)
+            {
+                Warn("至少保留 1 行配置。");
+                return;
+            }
+
+            int index = _dgvCommands.CurrentCell?.RowIndex ?? _dgvCommands.Rows.Count - 1;
+            if (index < 0 || index >= _dgvCommands.Rows.Count)
+                index = _dgvCommands.Rows.Count - 1;
+
+            _dgvCommands.Rows.RemoveAt(index);
+            RenumberRows();
+        }
+
+        /// <summary>双击「字符串」列给该行写备注，备注只存 Tag + ToolTip，不参与发送。</summary>
+        private void DgvCommands_CellDoubleClick(object? sender, DataGridViewCellEventArgs e)
+        {
+            if (e.RowIndex < 0 || e.ColumnIndex < 0) return;
+            if (_dgvCommands.Columns[e.ColumnIndex].Name != "colText") return;
+
+            DataGridViewRow row = _dgvCommands.Rows[e.RowIndex];
+            string current = row.Tag as string ?? string.Empty;
+
+            string? note = PromptText("行备注", "给这一行指令写一句说明（鼠标悬停时显示）：", current, $"第 {e.RowIndex + 1} 行");
+            if (note == null) return;
+
+            row.Tag = note;
+            row.Cells["colText"].ToolTipText = note;
+        }
+
+        /// <summary>点击行内「发送」按钮，单独发送该行。</summary>
+        private void DgvCommands_CellContentClick(object? sender, DataGridViewCellEventArgs e)
+        {
+            if (e.RowIndex < 0 || e.ColumnIndex < 0) return;
+            if (_dgvCommands.Columns[e.ColumnIndex].Name != "colSend") return;
+
+            if (!_serial.IsOpen)
+            {
+                Warn("串口未打开，请先打开串口。");
+                return;
+            }
+
+            string text = GetRowText(_dgvCommands.Rows[e.RowIndex]);
+            if (string.IsNullOrEmpty(text))
+            {
+                Warn("该行内容为空，没有可发送的指令。");
+                return;
+            }
+
+            SendRow(e.RowIndex);
+        }
+
+        #endregion
+
+        #region 循环发送
+
+        private void ChkLoopSend_CheckedChanged(object? sender, EventArgs e)
+        {
+            if (_suppressLoopEvent) return;
+
+            if (_chkLoopSend.Checked)
+                StartLoop();
+            else
+                StopLoop("已手动停止");
+        }
+
+        private void StartLoop()
+        {
+            if (!_serial.IsOpen)
+            {
+                _chkLoopSend.Checked = false;
+                Warn("请先打开串口再启用循环发送。");
+                return;
+            }
+
+            // 与单条定时发送互斥：两套定时器同时跑会互相打乱节奏
+            if (chkAutoTx.Checked)
+                chkAutoTx.Checked = false;
+
+            List<int> rows = new();
+            for (int i = 0; i < _dgvCommands.Rows.Count; i++)
+            {
+                if (!string.IsNullOrEmpty(GetRowText(_dgvCommands.Rows[i])))
+                    rows.Add(i);
+            }
+
+            if (rows.Count == 0)
+            {
+                _chkLoopSend.Checked = false;
+                Warn("指令扩展表里没有可发送的内容。");
+                return;
+            }
+
+            _loopRows = rows;
+            _loopCursor = 0;
+            _loopRound = 0;
+            _loopTargetRounds = (int)_numLoopRounds.Value;
+            _loopRunning = true;
+
+            AppendLog($"[循环发送] 启动：{rows.Count} 条有效指令，共 {_loopTargetRounds} 轮");
+            LoopSendNext();
+        }
+
+        private void LoopSendNext()
+        {
+            if (!_loopRunning) return;
+
+            if (_loopCursor >= _loopRows.Count)
+            {
+                _loopRound++;
+
+                if (_loopRound >= _loopTargetRounds)
+                {
+                    StopLoop($"完成 {_loopTargetRounds} 轮发送");
+                    return;
+                }
+
+                _loopCursor = 0;
+                AppendLog($"[循环发送] 进入第 {_loopRound + 1} 轮");
+            }
+
+            int rowIndex = _loopRows[_loopCursor];
+
+            if (!SendRow(rowIndex))
+            {
+                StopLoop("发送失败，循环已停止");
+                return;
+            }
+
+            int delay = GetRowDelay(_dgvCommands.Rows[rowIndex]);
+            _loopCursor++;
+
+            _loopTimer.Interval = Math.Max(delay, 10);
+            _loopTimer.Start();
+        }
+
+        private void LoopTimer_Tick(object? sender, EventArgs e)
+        {
+            _loopTimer.Stop();
+            LoopSendNext();
+        }
+
+        private void StopLoop(string reason)
+        {
+            bool wasRunning = _loopRunning;
+
+            _loopRunning = false;
+            _loopTimer.Stop();
+
+            if (_chkLoopSend.Checked)
+            {
+                _suppressLoopEvent = true;
+                try { _chkLoopSend.Checked = false; }
+                finally { _suppressLoopEvent = false; }
+            }
+
+            if (wasRunning)
+                AppendLog($"[循环发送] {reason}");
+        }
+
+        /// <summary>
+        /// 发送表格里指定的一行。空行视为成功（跳过），格式错误或 IO 失败返回 false。
+        /// </summary>
+        private bool SendRow(int rowIndex)
+        {
+            if (rowIndex < 0 || rowIndex >= _dgvCommands.Rows.Count)
+                return false;
+
+            DataGridViewRow row = _dgvCommands.Rows[rowIndex];
+            string text = GetRowText(row);
+
+            if (string.IsNullOrEmpty(text))
+                return true;
+
+            bool isHex = GetRowHex(row);
+            byte[] payload;
+
+            if (isHex)
+            {
+                if (!HexConverter.TryParse(text, out payload, out string error))
+                {
+                    AppendLog($"[第 {rowIndex + 1} 行] HEX 格式错误：{error}");
+                    return false;
+                }
+            }
+            else
+            {
+                payload = CurrentEncoding.GetBytes(text);
+            }
+
+            if (payload.Length == 0)
+                return true;
+
+            try
+            {
+                _serial.Write(payload);
+                _txBytes += payload.Length;
+                UpdateCounters();
+
+                string display = isHex ? HexConverter.ToHexString(payload) : text;
+                AppendLog($"[第 {rowIndex + 1} 行] {display}");
+                return true;
+            }
+            catch (InvalidOperationException)
+            {
+                AppendLog($"[第 {rowIndex + 1} 行] 串口未打开");
+                return false;
+            }
+            catch (Exception ex)
+            {
+                _log.Warn($"指令扩展表发送失败：{ex.Message}");
+                AppendLog($"[第 {rowIndex + 1} 行] 发送失败：{ex.Message}");
+                return false;
+            }
+        }
+
+        #endregion
+
+        #region 帮助与输入框
+
+        private void BtnExtHelp_Click(object? sender, EventArgs e)
+        {
+            MessageBox.Show(this,
+                "指令扩展表使用说明\n\n" +
+                "1. 勾选「循环发送」后，按从上到下的顺序发送所有非空行；\n" +
+                "   发完最后一行回到第一行，达到设定的「轮次」后自动停止。\n\n" +
+                "2. 「顺序」列是自动编号，用于指示发送先后，不需要手动填写。\n\n" +
+                "3. 「HEX发送」勾选的行按十六进制解析，例如 AA 55 01；\n" +
+                "   未勾选的行按当前编码（UTF-8 / GBK / ASCII）发文本。\n\n" +
+                "4. 「延时」表示该行发送完成后等待多少毫秒再发下一行，默认 1000ms。\n\n" +
+                "5. 双击「字符串」单元格可以给这一行写备注，鼠标悬停时显示，备注不参与发送。\n\n" +
+                "6. 每行的「发送」按钮可以单独发送这一行，不受循环影响。\n\n" +
+                "7. 循环发送期间如果串口断开或某行发送失败，会自动停止并在接收区留下记录。\n\n" +
+                "8. 用底部的 + / − 增删配置行，所有改动在退出时自动保存。",
+                "指令扩展表 - 帮助",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
+
+        /// <summary>轻量文本输入对话框，用于填写行备注。</summary>
+        private string? PromptText(string title, string label, string defaultValue, string caption)
+        {
+            using Form dialog = new()
+            {
+                Text = title,
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                StartPosition = FormStartPosition.CenterParent,
+                ClientSize = new Size(400, 120),
+                MaximizeBox = false,
+                MinimizeBox = false,
+                ShowInTaskbar = false,
+                Font = Font
+            };
+
+            Label lblCaption = new()
+            {
+                Text = caption,
+                Location = new Point(12, 10),
+                AutoSize = true,
+                ForeColor = Color.Gray
+            };
+
+            Label lblField = new()
+            {
+                Text = label,
+                Location = new Point(12, 34),
+                AutoSize = true
+            };
+
+            TextBox txtInput = new()
+            {
+                Location = new Point(12, 56),
+                Width = 376,
+                Text = defaultValue
+            };
+
+            Button btnOk = new()
+            {
+                Text = "确定",
+                DialogResult = DialogResult.OK,
+                Location = new Point(232, 86),
+                Size = new Size(75, 26)
+            };
+
+            Button btnCancel = new()
+            {
+                Text = "取消",
+                DialogResult = DialogResult.Cancel,
+                Location = new Point(313, 86),
+                Size = new Size(75, 26)
+            };
+
+            dialog.Controls.AddRange(new Control[] { lblCaption, lblField, txtInput, btnOk, btnCancel });
+            dialog.AcceptButton = btnOk;
+            dialog.CancelButton = btnCancel;
+
+            return dialog.ShowDialog(this) == DialogResult.OK ? txtInput.Text.Trim() : null;
+        }
+
+        #endregion
 
         #endregion
     }

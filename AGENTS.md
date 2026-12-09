@@ -145,6 +145,7 @@ dotnet add package System.IO.Ports  # 串口支持（仅首次）
 - `Common/HexConverter.cs` —— HEX 与 `byte[]` 互转、字节数格式化
 - `Common/AppConfig.cs` —— 界面参数持久化（`%AppData%\SerialDemo\config.json`）
 - `Common/SendHistory.cs` —— 发送历史（`%AppData%\SerialDemo\send-history.json`，最多 50 条，带 HEX 模式标记）
+- `Common/CommandTableConfig.cs` —— 指令扩展表配置（`%AppData%\SerialDemo\commands.json`，20 行默认）
 - `Services/` —— 通信层，不引用 WinForms
 - `Forms/MainForm.cs` —— UI 行为；接收走"IO 线程入队 + 50ms UI Timer 批量刷新"模型；文本编码支持 UTF-8 / GBK / ASCII（GBK 需 `CodePagesEncodingProvider`）
 

@@ -69,6 +69,7 @@
             btnSend = new Button();
             btnClearTx = new Button();
             cbHistory = new ComboBox();
+            btnExtConfig = new Button();
             txtSend = new TextBox();
             statusBar = new StatusStrip();
             lblStatus = new ToolStripStatusLabel();
@@ -455,6 +456,7 @@
             flpTxBar.Controls.Add(btnSend);
             flpTxBar.Controls.Add(btnClearTx);
             flpTxBar.Controls.Add(cbHistory);
+            flpTxBar.Controls.Add(btnExtConfig);
             flpTxBar.Dock = DockStyle.Fill;
             flpTxBar.Location = new Point(3, 3);
             flpTxBar.Name = "flpTxBar";
@@ -538,6 +540,15 @@
             cbHistory.Name = "cbHistory";
             cbHistory.Size = new Size(230, 25);
             cbHistory.TabIndex = 7;
+            // 
+            // btnExtConfig
+            // 
+            btnExtConfig.Location = new Point(733, 7);
+            btnExtConfig.Name = "btnExtConfig";
+            btnExtConfig.Size = new Size(100, 26);
+            btnExtConfig.TabIndex = 8;
+            btnExtConfig.Text = "指令扩展表";
+            btnExtConfig.UseVisualStyleBackColor = true;
             // 
             // txtSend
             // 
@@ -677,6 +688,7 @@
         private Button btnSend;
         private Button btnClearTx;
         private ComboBox cbHistory;
+        private Button btnExtConfig;
         private TextBox txtSend;
         private StatusStrip statusBar;
         private ToolStripStatusLabel lblStatus;
