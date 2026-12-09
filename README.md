@@ -87,6 +87,8 @@ dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile
 
 发布版把日志写到 `%AppData%\SerialDemo\Logs\`，**不依赖程序目录的写权限**，因此装到 `C:\Program Files` 也能正常记录。详见 [docs/发布说明.md](docs/发布说明.md)。
 
+> 完整发版流程（版本号规则、发布前检查、打包参数、上传与验证、踩坑清单）见 [docs/发布流程.md](docs/发布流程.md)。
+
 ## 使用说明
 
 1. 选择端口与参数，点击「打开串口」
