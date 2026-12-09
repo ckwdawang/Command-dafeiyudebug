@@ -70,7 +70,7 @@ namespace SerialDemo.Forms
 
         private CommandTableConfig _commandConfig = new();
         private bool _extVisible;
-        private int _extPanelWidth = 460;
+        private int _extPanelWidth = 520;
 
         private bool _draggingExt;
         private int _dragStartScreenX;
@@ -1029,7 +1029,7 @@ namespace SerialDemo.Forms
             {
                 Name = "colHex",
                 HeaderText = "HEX发送",
-                Width = 62,
+                Width = 58,
                 SortMode = DataGridViewColumnSortMode.NotSortable
             };
 
@@ -1037,7 +1037,7 @@ namespace SerialDemo.Forms
             {
                 Name = "colText",
                 HeaderText = "字符串",
-                Width = 190,
+                Width = 150,
                 SortMode = DataGridViewColumnSortMode.NotSortable
             };
 
@@ -1045,9 +1045,9 @@ namespace SerialDemo.Forms
             {
                 Name = "colSend",
                 HeaderText = "发送",
-                Width = 56,
-                Text = "发送",
-                UseColumnTextForButtonValue = true,
+                Width = 118,
+                // 每行按钮文字由该行备注决定，不能用统一列文本
+                UseColumnTextForButtonValue = false,
                 SortMode = DataGridViewColumnSortMode.NotSortable
             };
 
@@ -1055,7 +1055,7 @@ namespace SerialDemo.Forms
             {
                 Name = "colOrder",
                 HeaderText = "顺序",
-                Width = 48,
+                Width = 44,
                 ReadOnly = true,
                 SortMode = DataGridViewColumnSortMode.NotSortable,
                 DefaultCellStyle = new DataGridViewCellStyle
@@ -1069,7 +1069,7 @@ namespace SerialDemo.Forms
             {
                 Name = "colDelay",
                 HeaderText = "延时(ms)",
-                Width = 74,
+                Width = 68,
                 SortMode = DataGridViewColumnSortMode.NotSortable,
                 DefaultCellStyle = new DataGridViewCellStyle
                 {
@@ -1183,6 +1183,13 @@ namespace SerialDemo.Forms
         private static string GetRowText(DataGridViewRow row)
             => Convert.ToString(row.Cells["colText"].Value)?.Trim() ?? string.Empty;
 
+        /// <summary>
+        /// 行备注为空时按钮显示「发送」，有备注则直接以备注作为按钮文字，
+        /// 让每一行一眼能看出这条指令是干什么的。
+        /// </summary>
+        private static string GetSendButtonText(string? note)
+            => string.IsNullOrWhiteSpace(note) ? "发送" : note.Trim();
+
         private void LoadCommandTable()
         {
             _commandConfig = CommandTableConfig.Load();
@@ -1191,12 +1198,15 @@ namespace SerialDemo.Forms
 
             foreach (CommandRowConfig cfg in _commandConfig.Rows)
             {
-                int index = _dgvCommands.Rows.Add(cfg.IsHex, cfg.Text, string.Empty, string.Empty, cfg.Delay);
+                int index = _dgvCommands.Rows.Add(cfg.IsHex, cfg.Text, GetSendButtonText(cfg.Note), string.Empty, cfg.Delay);
                 DataGridViewRow row = _dgvCommands.Rows[index];
                 row.Tag = cfg.Note;
 
                 if (!string.IsNullOrEmpty(cfg.Note))
+                {
                     row.Cells["colText"].ToolTipText = cfg.Note;
+                    row.Cells["colSend"].ToolTipText = cfg.Note;
+                }
             }
 
             _numLoopRounds.Value = Math.Clamp(_commandConfig.LoopRounds, 1, 9999);
@@ -1241,7 +1251,7 @@ namespace SerialDemo.Forms
 
         private void BtnAddRow_Click(object? sender, EventArgs e)
         {
-            int index = _dgvCommands.Rows.Add(false, string.Empty, string.Empty, string.Empty, 1000);
+            int index = _dgvCommands.Rows.Add(false, string.Empty, "发送", string.Empty, 1000);
             RenumberRows();
 
             _dgvCommands.ClearSelection();
@@ -1279,6 +1289,9 @@ namespace SerialDemo.Forms
 
             row.Tag = note;
             row.Cells["colText"].ToolTipText = note;
+            // 备注同时作为该行发送按钮的文字
+            row.Cells["colSend"].Value = GetSendButtonText(note);
+            row.Cells["colSend"].ToolTipText = note;
         }
 
         /// <summary>点击行内「发送」按钮，单独发送该行。</summary>
