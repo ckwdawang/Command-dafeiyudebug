@@ -147,7 +147,7 @@ dotnet add package System.IO.Ports  # 串口支持（仅首次）
 - `Common/SendHistory.cs` —— 发送历史（`%AppData%\SerialDemo\send-history.json`，最多 50 条，带 HEX 模式标记）
 - `Common/CommandTableConfig.cs` —— 指令扩展表配置（`%AppData%\SerialDemo\commands.json`，20 行默认）
 - `Services/` —— 通信层，不引用 WinForms
-- `Protocols/` —— 协议层（`ModbusCrc16` / `ModbusFrame` / `ModbusMaster` / `ModbusResponse`），不引用 WinForms，可脱离 UI 测试
+- `Protocols/` —— 协议层（`ModbusCrc16` / `ModbusFrame` / `ModbusMaster` / `ModbusResponse` / `ModbusValueDecoder` / `ModbusPointTable`），不引用 WinForms，可脱离 UI 测试
 - `Forms/MainForm.cs` —— UI 行为；接收走"IO 线程入队 + 50ms UI Timer 批量刷新"模型；文本编码支持 UTF-8 / GBK / ASCII（GBK 需 `CodePagesEncodingProvider`）
 
 **推进纪律**：一个阶段验收通过再进下一个。不要在 M1 阶段写通信代码。

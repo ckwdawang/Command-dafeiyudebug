@@ -115,6 +115,7 @@ namespace SerialDemo.Forms
             BuildExtPanel();
 
             btnModbus.Click += BtnModbus_Click;
+            btnPointTable.Click += BtnPointTable_Click;
 
             _rxFlushTimer.Tick += RxFlushTimer_Tick;
             _autoSendTimer.Tick += AutoSendTimer_Tick;
@@ -895,6 +896,13 @@ namespace SerialDemo.Forms
         private void BtnModbus_Click(object? sender, EventArgs e)
         {
             using ModbusForm form = new(_serial);
+            form.ShowDialog(this);
+        }
+
+        /// <summary>打开通用数据点表面板。点位配置存 points.json，换设备只换配置。</summary>
+        private void BtnPointTable_Click(object? sender, EventArgs e)
+        {
+            using PointTableForm form = new(_serial);
             form.ShowDialog(this);
         }
 

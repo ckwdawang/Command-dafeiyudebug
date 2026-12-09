@@ -16,6 +16,7 @@
 | **数据发送** | ASCII 与 HEX 双模式、定时发送（10~60000ms）、`Ctrl+Enter` 快捷发送、发送历史（50 条） |
 | **指令扩展表** | 右侧滑出面板承载多行指令表：每行独立 HEX/文本、单独发送、自动顺序编号、独立延时；双击可给行命名，**名称直接显示为该行发送按钮的文字**；支持按设定轮次循环发送，可拖拽调宽。浮层覆盖式布局，不改变接收区 |
 | **Modbus RTU 调试器** | 独立窗体：支持 03/04 读寄存器、06 写单个寄存器；一键扫描 1~247 从站地址（可随时取消）；请求/响应原始帧以 HEX 展示，异常响应自动翻译成中文。**不依赖寄存器点表**，用于设备接入初期摸清地址分布 |
+| **通用数据点表** | 独立窗体：按点位配置（地址/名称/类型/系数/偏移/单位/字节序）实时显示物理量。支持 `UInt16`/`Int16`/`UInt32`/`Int32`/`Float32`/`Bit` 六种类型与四种字节序；点表存 `points.json`，**换设备只换配置不改代码**；内置模拟模式与解码自检，无设备也能验证 |
 | **数据接收** | ASCII / HEX 显示切换、毫秒时间戳、自动滚动、超长自动裁剪 |
 | **统计与日志** | 收发字节计数（B/KB/MB 自适应）、保存接收内容为 txt、log4net 按日滚动落盘 |
 | **稳健性** | 掉线检测、异常分类提示、退出释放串口句柄 |
@@ -87,6 +88,24 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 
 请求帧示例：从站 1、读 1 个保持寄存器 → `01 03 00 00 00 01 84 0A`
 
+### 通用数据点表
+
+点击发送区的「点表」按钮打开。这是把工具从"调试器"升级为"通用采集工具"的关键——**点位含义靠配置，不靠改代码**。
+
+| 列 | 说明 |
+| --- | --- |
+| 地址 | 寄存器起始地址 |
+| 类型 | `UInt16` / `Int16` / `UInt32` / `Int32` / `Float32` / `Bit` |
+| 系数 / 偏移 | 物理量 = 原始值 × 系数 + 偏移 |
+| 字节序 | `ABCD`（大端，最常见）/ `BADC` / `CDAB` / `DCBA`，仅 32 位类型有效 |
+| 位号 | `Bit` 类型取第几位（0~15） |
+| 当前值 / 原始值 | 运行结果，原始值用于对照 |
+
+- 地址相邻的点位会自动合并成一次读请求，减少总线往返
+- 点表存 `%AppData%\SerialDemo\points.json`，支持导入/导出，换设备只换文件
+- **模拟模式**：勾选后不读串口，用程序生成的波动数据演示，无设备也能验证解析逻辑
+- **解码自检**：启动时用已知向量验证六种类型 × 四种字节序，结果显示在底部状态栏
+
 ### 自发自收验证
 
 开发机只有一个串口时，可安装 [com0com](https://sourceforge.net/projects/com0com/) 创建一对虚拟串口（如 COM9 ↔ COM10），本程序开一端、任意串口助手开另一端互发数据。
@@ -98,7 +117,7 @@ SerialDemo/
 ├─ Program.cs                 入口，含 log4net 初始化
 ├─ Forms/                     界面层：MainForm.cs（行为） + MainForm.Designer.cs（布局）
 ├─ Services/                  通信层：ISerialPortService / SerialPortService
-├─ Protocols/                 协议层：ModbusCrc16 / ModbusFrame / ModbusMaster（不引用 WinForms）
+├─ Protocols/                 协议层：ModbusCrc16 / ModbusFrame / ModbusMaster / ModbusValueDecoder / ModbusPointTable（不引用 WinForms）
 ├─ Models/                    SerialSettings 值对象（只读属性 + 构造校验）
 ├─ Common/                    HexConverter / AppConfig / SendHistory / CommandTableConfig
 ├─ docs/                      项目笔记与界面截图
@@ -123,6 +142,7 @@ SerialDemo/
 | 界面参数 | `%AppData%\SerialDemo\config.json` |
 | 发送历史 | `%AppData%\SerialDemo\send-history.json` |
 | 指令扩展表 | `%AppData%\SerialDemo\commands.json` |
+| 数据点表 | `%AppData%\SerialDemo\points.json` |
 | 运行日志 | 程序目录 `Logs\SerialAssistant.log{日期}`，按日滚动，保留 30 天 |
 
 配置文件损坏或缺失时会自动退回默认值，不会阻断程序启动。

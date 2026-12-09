@@ -71,6 +71,7 @@
             cbHistory = new ComboBox();
             btnExtConfig = new Button();
             btnModbus = new Button();
+            btnPointTable = new Button();
             txtSend = new TextBox();
             statusBar = new StatusStrip();
             lblStatus = new ToolStripStatusLabel();
@@ -459,6 +460,7 @@
             flpTxBar.Controls.Add(cbHistory);
             flpTxBar.Controls.Add(btnExtConfig);
             flpTxBar.Controls.Add(btnModbus);
+            flpTxBar.Controls.Add(btnPointTable);
             flpTxBar.Dock = DockStyle.Fill;
             flpTxBar.Location = new Point(3, 3);
             flpTxBar.Name = "flpTxBar";
@@ -560,6 +562,15 @@
             btnModbus.TabIndex = 9;
             btnModbus.Text = "Modbus";
             btnModbus.UseVisualStyleBackColor = true;
+            // 
+            // btnPointTable
+            // 
+            btnPointTable.Location = new Point(935, 7);
+            btnPointTable.Name = "btnPointTable";
+            btnPointTable.Size = new Size(80, 26);
+            btnPointTable.TabIndex = 10;
+            btnPointTable.Text = "点表";
+            btnPointTable.UseVisualStyleBackColor = true;
             // 
             // txtSend
             // 
@@ -701,6 +712,7 @@
         private ComboBox cbHistory;
         private Button btnExtConfig;
         private Button btnModbus;
+        private Button btnPointTable;
         private TextBox txtSend;
         private StatusStrip statusBar;
         private ToolStripStatusLabel lblStatus;
