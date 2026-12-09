@@ -14,7 +14,10 @@ namespace SerialDemo.Common
         /// <summary>指令正文。</summary>
         public string Text { get; set; } = string.Empty;
 
-        /// <summary>双击「字符串」单元格填写的备注，悬停显示，不参与发送。</summary>
+        /// <summary>
+        /// 双击「字符串」单元格填写的备注。会显示为该行发送按钮的文字（未填则显示「发送」），
+        /// 同时作为单元格悬停提示，不参与发送内容。
+        /// </summary>
         public string Note { get; set; } = string.Empty;
 
         /// <summary>该行发送完成后等待的毫秒数。</summary>

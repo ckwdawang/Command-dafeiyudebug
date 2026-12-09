@@ -1275,7 +1275,10 @@ namespace SerialDemo.Forms
             RenumberRows();
         }
 
-        /// <summary>双击「字符串」列给该行写备注，备注只存 Tag + ToolTip，不参与发送。</summary>
+        /// <summary>
+        /// 双击「字符串」列给该行写备注。备注同时作为：
+        /// 该行发送按钮的文字（未填则回落为「发送」）、单元格悬停提示。备注不参与发送内容。
+        /// </summary>
         private void DgvCommands_CellDoubleClick(object? sender, DataGridViewCellEventArgs e)
         {
             if (e.RowIndex < 0 || e.ColumnIndex < 0) return;
@@ -1283,8 +1286,14 @@ namespace SerialDemo.Forms
 
             DataGridViewRow row = _dgvCommands.Rows[e.RowIndex];
             string current = row.Tag as string ?? string.Empty;
+            string rowText = GetRowText(row);
 
-            string? note = PromptText("行备注", "给这一行指令写一句说明（鼠标悬停时显示）：", current, $"第 {e.RowIndex + 1} 行");
+            // 弹窗里带上这一行的指令内容，避免用户忘记自己在给哪一行命名
+            string caption = string.IsNullOrEmpty(rowText)
+                ? $"第 {e.RowIndex + 1} 行 · 空行"
+                : $"第 {e.RowIndex + 1} 行 · {TruncateForCombo(rowText, 24)}";
+
+            string? note = PromptText("行备注", "给这一行指令写一句说明（会显示在发送按钮上，如「握手」「复位」）：", current, caption);
             if (note == null) return;
 
             row.Tag = note;
@@ -1494,7 +1503,8 @@ namespace SerialDemo.Forms
                 "3. 「HEX发送」勾选的行按十六进制解析，例如 AA 55 01；\n" +
                 "   未勾选的行按当前编码（UTF-8 / GBK / ASCII）发文本。\n\n" +
                 "4. 「延时」表示该行发送完成后等待多少毫秒再发下一行，默认 1000ms。\n\n" +
-                "5. 双击「字符串」单元格可以给这一行写备注，鼠标悬停时显示，备注不参与发送。\n\n" +
+                "5. 双击「字符串」单元格可以给这一行写备注，备注会直接显示为该行「发送」按钮的文字；\n" +
+                "   不填备注时按钮显示「发送」。备注只是标签，不会混进发送内容。\n\n" +
                 "6. 每行的「发送」按钮可以单独发送这一行，不受循环影响。\n\n" +
                 "7. 循环发送期间如果串口断开或某行发送失败，会自动停止并在接收区留下记录。\n\n" +
                 "8. 用底部的 + / − 增删配置行，所有改动在退出时自动保存。",
@@ -1535,9 +1545,10 @@ namespace SerialDemo.Forms
 
             TextBox txtInput = new()
             {
-                Location = new Point(12, 56),
+                Location = new Point(12, 58),
                 Width = 376,
-                Text = defaultValue
+                Text = defaultValue,
+                PlaceholderText = "如：握手、查版本、复位"
             };
 
             Button btnOk = new()
