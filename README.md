@@ -49,6 +49,44 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 
 输出位于 `bin/Release/net8.0-windows/win-x64/publish/`，可直接拷贝到未安装运行时的机器上运行。
 
+## 打包分发
+
+### 绿色版（推荐，目标机器无需装运行时）
+
+```bash
+dotnet publish -c Release -r win-x64 --self-contained true ^
+  -p:PublishSingleFile=true ^
+  -p:IncludeNativeLibrariesForSelfExtract=true ^
+  -p:EnableCompressionInSingleFile=true
+```
+
+产物为单个 `SerialDemo.exe`（约 70 MB），双击即用。体积来自内嵌的 .NET 运行时，压缩包里再压只能到约 64 MB（exe 内部已是压缩状态）。
+
+> 首次启动约 2~3 秒：单文件需要先把运行时解压到临时目录。自包含单文件也更容易被杀毒软件的启发式引擎误报，可加白名单。
+
+### 框架依赖版（体积小，需装运行时）
+
+```bash
+dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true
+```
+
+约 3 MB，要求目标机器安装 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)。
+
+### 安装包
+
+`installer/setup.iss` 是 Inno Setup 脚本，编译后生成带开始菜单、卸载项的安装程序：
+
+1. 先执行上面的自包含发布命令
+2. 安装 [Inno Setup 6](https://jrsoftware.org/isdl.php)
+3. 用 Inno Setup Compiler 打开 `installer/setup.iss`，点 Build → Compile
+4. 产物在 `dist\SerialDebugFish_Setup_v1.0.0.exe`
+
+脚本里 `PrivilegesRequired=lowest`，普通用户即可安装到自己的目录，不需要管理员权限。
+
+### 配置与日志位置
+
+发布版把日志写到 `%AppData%\SerialDemo\Logs\`，**不依赖程序目录的写权限**，因此装到 `C:\Program Files` 也能正常记录。详见 [docs/发布说明.md](docs/发布说明.md)。
+
 ## 使用说明
 
 1. 选择端口与参数，点击「打开串口」

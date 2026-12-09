@@ -7,6 +7,16 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ApplicationIcon>大肥鱼.ico</ApplicationIcon>
+
+    <!-- 分发给他人时显示在「文件属性 → 详细信息」里 -->
+    <AssemblyTitle>串口调试大肥鱼</AssemblyTitle>
+    <Product>串口调试大肥鱼</Product>
+    <Company>ckwdawang</Company>
+    <Description>通用串口调试与 Modbus RTU 数据采集工具</Description>
+    <Copyright>Copyright © 2026</Copyright>
+    <Version>1.0.0</Version>
+    <FileVersion>1.0.0.0</FileVersion>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -19,9 +29,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Update="log4net.config">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
+    <!-- 嵌入默认日志配置：单文件发布后不必再带一个外部 config；
+         用户若在 exe 同目录放 log4net.config，会优先使用外部文件 -->
+    <EmbeddedResource Include="log4net.config" />
   </ItemGroup>
 
 </Project>

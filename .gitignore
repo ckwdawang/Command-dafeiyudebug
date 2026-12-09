@@ -1,6 +1,7 @@
 # ===== 构建输出 =====
 bin/
 obj/
+dist/
 [Dd]ebug/
 [Rr]elease/
 x64/
